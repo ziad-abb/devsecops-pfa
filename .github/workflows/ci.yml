@@ -97,6 +97,25 @@ jobs:
           name: code-security-reports
           path: "*.sarif"
 
+      # Quality gate: block on any secret, or any HIGH/CRITICAL (SARIF level "error") finding
+      - name: Quality gate
+        run: |
+          fail=0
+          check() {
+            n=$(jq "[.runs[].results[] | select($2)] | length" "$1")
+            echo "$1: $n blocking finding(s)"
+            if [ "$n" -gt 0 ]; then fail=1; fi
+          }
+          check gitleaks.sarif 'true'
+          check semgrep.sarif '.level == "error"'
+          check bandit.sarif '.level == "error"'
+          check trivy-fs.sarif '.level == "error"'
+          if [ "$fail" -ne 0 ]; then
+            echo "Quality gate FAILED"
+            exit 1
+          fi
+          echo "Quality gate passed"
+
   build:
     name: Build Docker image
     runs-on: ubuntu-latest
