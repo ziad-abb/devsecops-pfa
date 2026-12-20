@@ -92,7 +92,7 @@ jobs:
 
       - name: Keep raw reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: code-security-reports
           path: "*.sarif"
@@ -104,6 +104,7 @@ jobs:
           check() {
             n=$(jq "[.runs[].results[] | select($2)] | length" "$1")
             echo "$1: $n blocking finding(s)"
+            jq -r ".runs[].results[] | select($2) | \"  - \\(.ruleId): \\(.message.text | split(\"\\n\")[0])\"" "$1"
             if [ "$n" -gt 0 ]; then fail=1; fi
           }
           check gitleaks.sarif 'true'
@@ -186,7 +187,7 @@ jobs:
 
       - name: Keep SBOM and reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: image-security-reports
           path: |
@@ -200,6 +201,7 @@ jobs:
           for f in trivy-image.sarif trivy-config.sarif; do
             n=$(jq '[.runs[].results[] | select(.level == "error")] | length' "$f")
             echo "$f: $n blocking finding(s)"
+            jq -r '.runs[].results[] | select(.level == "error") | "  - \(.ruleId): \(.message.text | split("\n")[0])"' "$f"
             if [ "$n" -gt 0 ]; then fail=1; fi
           done
           if [ "$fail" -ne 0 ]; then echo "Image quality gate FAILED"; exit 1; fi
