@@ -278,8 +278,10 @@ jobs:
       - name: DAST scan (OWASP ZAP baseline)
         run: |
           mkdir -p zap && chmod 777 zap
+          cp .zap/rules.tsv zap/rules.tsv
           docker run --rm --network host -v "$PWD/zap:/zap/wrk:rw" ghcr.io/zaproxy/zaproxy:stable \
-            zap-baseline.py -t http://localhost:5000 -J zap-report.json -r zap-report.html -I || true
+            zap-baseline.py -t http://localhost:5000 -c rules.tsv \
+            -J zap-report.json -r zap-report.html -I || true
 
       - name: Keep ZAP report
         if: always()
@@ -288,13 +290,17 @@ jobs:
           name: zap-report
           path: zap/
 
-      # DAST gate: block on any High risk alert
+      # DAST gate: block on Medium and High alerts, except risks accepted in .zap/rules.tsv
       - name: DAST quality gate
         run: |
-          jq -r '.site[].alerts[] | "  - [\(.riskdesc)] \(.name)"' zap/zap-report.json
-          high=$(jq '[.site[].alerts[] | select(.riskcode == "3")] | length' zap/zap-report.json)
-          echo "High risk alerts: $high"
-          if [ "$high" -gt 0 ]; then echo "DAST quality gate FAILED"; exit 1; fi
+          ignored=$(awk -F'\t' '$2 == "IGNORE" {print $1}' .zap/rules.tsv | jq -R . | jq -s -c .)
+          echo "Accepted risks (ignored rule IDs): $ignored"
+          jq -r '.site[].alerts[] | "  - [\(.riskdesc)] \(.name) (rule \(.pluginid))"' zap/zap-report.json
+          blocking=$(jq --argjson ign "$ignored" \
+            '[.site[].alerts[] | select((.riskcode | tonumber) >= 2 and ((.pluginid as $p | $ign | index($p)) | not))] | length' \
+            zap/zap-report.json)
+          echo "Blocking alerts (Medium or High): $blocking"
+          if [ "$blocking" -gt 0 ]; then echo "DAST quality gate FAILED"; exit 1; fi
           echo "DAST quality gate passed"
 
       - name: Destroy staging

@@ -16,3 +16,11 @@ def test_create_note_rejects_empty_content():
     client = app.test_client()
     response = client.post("/api/notes", json={})
     assert response.status_code == 400
+
+
+def test_security_headers_present():
+    client = app.test_client()
+    response = client.get("/health")
+    assert "default-src 'self'" in response.headers["Content-Security-Policy"]
+    assert response.headers["X-Frame-Options"] == "DENY"
+    assert response.headers["X-Content-Type-Options"] == "nosniff"
