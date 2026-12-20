@@ -117,14 +117,24 @@ jobs:
           echo "Quality gate passed"
 
   build:
-    name: Build Docker image
+    name: Build, scan and sign image
     runs-on: ubuntu-latest
     needs: [lint-test, code-security]
+    permissions:
+      contents: read
+      packages: write # push to GHCR
+      id-token: write # keyless signing with Cosign (OIDC)
+      security-events: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}
     steps:
       - uses: actions/checkout@v5
 
+      - name: Lint Dockerfile (Hadolint)
+        run: docker run --rm -i hadolint/hadolint:latest hadolint --failure-threshold error - < Dockerfile
+
       - name: Build image
-        run: docker build -t devsecops-pfa:${{ github.sha }} .
+        run: docker build -t "$IMAGE:${{ github.sha }}" .
 
       - name: Smoke test (container starts and /health answers)
         run: |
@@ -134,10 +144,85 @@ jobs:
             postgres:17-alpine
           docker run -d --name web --network ci-net -p 5000:5000 \
             -e DB_HOST=db -e DB_NAME=notes -e DB_USER=ci -e DB_PASSWORD=ci \
-            devsecops-pfa:${{ github.sha }}
+            "$IMAGE:${{ github.sha }}"
           for i in $(seq 1 30); do
             curl -fs http://localhost:5000/health && exit 0
             sleep 2
           done
           docker logs web
           exit 1
+
+      - name: Scan image (Trivy)
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+            -v trivy-cache:/root/.cache -v "$PWD:/out" aquasec/trivy:latest \
+            image --ignore-unfixed --format sarif --output /out/trivy-image.sarif \
+            "$IMAGE:${{ github.sha }}"
+
+      - name: Scan Dockerfile config (Trivy)
+        run: |
+          docker run --rm -v trivy-cache:/root/.cache -v "$PWD:/src" aquasec/trivy:latest \
+            config /src --format sarif --output /src/trivy-config.sarif --exit-code 0
+
+      - name: Generate SBOM (CycloneDX)
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+            -v trivy-cache:/root/.cache -v "$PWD:/out" aquasec/trivy:latest \
+            image --format cyclonedx --output /out/sbom.cdx.json "$IMAGE:${{ github.sha }}"
+
+      - name: Upload image scan results
+        if: always()
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: trivy-image.sarif
+          category: trivy-image
+
+      - name: Upload config scan results
+        if: always()
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: trivy-config.sarif
+          category: trivy-config
+
+      - name: Keep SBOM and reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: image-security-reports
+          path: |
+            sbom.cdx.json
+            trivy-*.sarif
+
+      # Quality gate: block on any fixable HIGH/CRITICAL in the image or config
+      - name: Image quality gate
+        run: |
+          fail=0
+          for f in trivy-image.sarif trivy-config.sarif; do
+            n=$(jq '[.runs[].results[] | select(.level == "error")] | length' "$f")
+            echo "$f: $n blocking finding(s)"
+            if [ "$n" -gt 0 ]; then fail=1; fi
+          done
+          if [ "$fail" -ne 0 ]; then echo "Image quality gate FAILED"; exit 1; fi
+          echo "Image quality gate passed"
+
+      # Only on main: push, then sign the image and attach the signed SBOM
+      - name: Log in to GHCR
+        if: github.event_name == 'push'
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Push image
+        if: github.event_name == 'push'
+        run: |
+          docker push "$IMAGE:${{ github.sha }}"
+          DIGEST=$(docker inspect --format='{{index .RepoDigests 0}}' "$IMAGE:${{ github.sha }}")
+          echo "DIGEST=$DIGEST" >> "$GITHUB_ENV"
+          echo "Pushed $DIGEST"
+
+      - uses: sigstore/cosign-installer@v3
+        if: github.event_name == 'push'
+
+      - name: Sign image and attest SBOM (Cosign keyless)
+        if: github.event_name == 'push'
+        run: |
+          cosign sign --yes "$DIGEST"
+          cosign attest --yes --type cyclonedx --predicate sbom.cdx.json "$DIGEST"
