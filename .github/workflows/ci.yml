@@ -128,6 +128,8 @@ jobs:
       security-events: write
     env:
       IMAGE: ghcr.io/${{ github.repository }}
+    outputs:
+      image: ${{ steps.push.outputs.image }}
     steps:
       - uses: actions/checkout@v5
 
@@ -213,11 +215,13 @@ jobs:
         run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
 
       - name: Push image
+        id: push
         if: github.event_name == 'push'
         run: |
           docker push "$IMAGE:${{ github.sha }}"
           DIGEST=$(docker inspect --format='{{index .RepoDigests 0}}' "$IMAGE:${{ github.sha }}")
           echo "DIGEST=$DIGEST" >> "$GITHUB_ENV"
+          echo "image=$DIGEST" >> "$GITHUB_OUTPUT"
           echo "Pushed $DIGEST"
 
       - uses: sigstore/cosign-installer@v3
@@ -228,3 +232,72 @@ jobs:
         run: |
           cosign sign --yes "$DIGEST"
           cosign attest --yes --type cyclonedx --predicate sbom.cdx.json "$DIGEST"
+
+  deploy-staging:
+    name: Deploy staging and DAST (ZAP)
+    runs-on: ubuntu-latest
+    needs: build
+    if: github.event_name == 'push'
+    permissions:
+      contents: read
+    env:
+      IMAGE_REF: ${{ needs.build.outputs.image }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: sigstore/cosign-installer@v3
+
+      # Only images signed by this repository's pipeline on main can be deployed
+      - name: Verify image signature (Cosign)
+        run: |
+          cosign verify "$IMAGE_REF" \
+            --certificate-identity "https://github.com/${{ github.repository }}/.github/workflows/ci.yml@refs/heads/main" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" > /dev/null
+          echo "Signature verified for $IMAGE_REF"
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+
+      - name: Deploy staging (Terraform)
+        working-directory: terraform
+        run: |
+          DB_PASSWORD=$(openssl rand -hex 16)
+          echo "::add-mask::$DB_PASSWORD"
+          terraform init -input=false
+          terraform apply -auto-approve -input=false \
+            -var "image=$IMAGE_REF" -var "db_password=$DB_PASSWORD"
+          for i in $(seq 1 30); do
+            curl -fs http://localhost:5000/health && exit 0
+            sleep 2
+          done
+          docker logs staging-web
+          exit 1
+
+      # Audit run: ZAP baseline crawls the running app and reports issues
+      - name: DAST scan (OWASP ZAP baseline)
+        run: |
+          mkdir -p zap && chmod 777 zap
+          docker run --rm --network host -v "$PWD/zap:/zap/wrk:rw" ghcr.io/zaproxy/zaproxy:stable \
+            zap-baseline.py -t http://localhost:5000 -J zap-report.json -r zap-report.html -I || true
+
+      - name: Keep ZAP report
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: zap-report
+          path: zap/
+
+      # DAST gate: block on any High risk alert
+      - name: DAST quality gate
+        run: |
+          jq -r '.site[].alerts[] | "  - [\(.riskdesc)] \(.name)"' zap/zap-report.json
+          high=$(jq '[.site[].alerts[] | select(.riskcode == "3")] | length' zap/zap-report.json)
+          echo "High risk alerts: $high"
+          if [ "$high" -gt 0 ]; then echo "DAST quality gate FAILED"; exit 1; fi
+          echo "DAST quality gate passed"
+
+      - name: Destroy staging
+        if: always()
+        working-directory: terraform
+        run: terraform destroy -auto-approve -input=false -var "image=$IMAGE_REF" -var "db_password=unused"
