@@ -14,9 +14,9 @@ jobs:
     name: Lint and unit tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.13"
 
@@ -36,19 +36,19 @@ jobs:
       contents: read
       security-events: write
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 0 # full history so Gitleaks scans every commit
 
       # Audit mode: scanners report findings but do not fail the pipeline yet
       - name: Secrets scan (Gitleaks)
         run: |
-          docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:latest \
+          docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 \
             git /repo --report-format sarif --report-path /repo/gitleaks.sarif --exit-code 0
 
       - name: SAST (Semgrep)
         run: |
-          docker run --rm -v "$PWD:/src" -w /src semgrep/semgrep:latest \
+          docker run --rm -v "$PWD:/src" -w /src semgrep/semgrep:1.190.0 \
             semgrep scan --config p/python --config p/flask --metrics=off \
             --sarif --output semgrep.sarif
 
@@ -59,40 +59,40 @@ jobs:
 
       - name: SCA - vulnerable dependencies (Trivy)
         run: |
-          docker run --rm -v "$PWD:/src" aquasec/trivy:latest \
+          docker run --rm -v "$PWD:/src" aquasec/trivy:0.77.0 \
             fs /src --scanners vuln --format sarif --output /src/trivy-fs.sarif --exit-code 0
 
       - name: Upload Gitleaks results
         if: always()
-        uses: github/codeql-action/upload-sarif@v4
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: gitleaks.sarif
           category: gitleaks
 
       - name: Upload Semgrep results
         if: always()
-        uses: github/codeql-action/upload-sarif@v4
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: semgrep.sarif
           category: semgrep
 
       - name: Upload Bandit results
         if: always()
-        uses: github/codeql-action/upload-sarif@v4
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: bandit.sarif
           category: bandit
 
       - name: Upload Trivy results
         if: always()
-        uses: github/codeql-action/upload-sarif@v4
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: trivy-fs.sarif
           category: trivy-fs
 
       - name: Keep raw reports
         if: always()
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         with:
           name: code-security-reports
           path: "*.sarif"
@@ -131,10 +131,10 @@ jobs:
     outputs:
       image: ${{ steps.push.outputs.image }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       - name: Lint Dockerfile (Hadolint)
-        run: docker run --rm -i hadolint/hadolint:latest hadolint --failure-threshold error - < Dockerfile
+        run: docker run --rm -i hadolint/hadolint:v2.17.0 hadolint --failure-threshold error - < Dockerfile
 
       - name: Build image
         run: docker build -t "$IMAGE:${{ github.sha }}" .
@@ -158,38 +158,38 @@ jobs:
       - name: Scan image (Trivy)
         run: |
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
-            -v trivy-cache:/root/.cache -v "$PWD:/out" aquasec/trivy:latest \
+            -v trivy-cache:/root/.cache -v "$PWD:/out" aquasec/trivy:0.77.0 \
             image --ignore-unfixed --format sarif --output /out/trivy-image.sarif \
             "$IMAGE:${{ github.sha }}"
 
       - name: Scan Dockerfile config (Trivy)
         run: |
-          docker run --rm -v trivy-cache:/root/.cache -v "$PWD:/src" aquasec/trivy:latest \
+          docker run --rm -v trivy-cache:/root/.cache -v "$PWD:/src" aquasec/trivy:0.77.0 \
             config /src --format sarif --output /src/trivy-config.sarif --exit-code 0
 
       - name: Generate SBOM (CycloneDX)
         run: |
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
-            -v trivy-cache:/root/.cache -v "$PWD:/out" aquasec/trivy:latest \
+            -v trivy-cache:/root/.cache -v "$PWD:/out" aquasec/trivy:0.77.0 \
             image --format cyclonedx --output /out/sbom.cdx.json "$IMAGE:${{ github.sha }}"
 
       - name: Upload image scan results
         if: always()
-        uses: github/codeql-action/upload-sarif@v4
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: trivy-image.sarif
           category: trivy-image
 
       - name: Upload config scan results
         if: always()
-        uses: github/codeql-action/upload-sarif@v4
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: trivy-config.sarif
           category: trivy-config
 
       - name: Keep SBOM and reports
         if: always()
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         with:
           name: image-security-reports
           path: |
@@ -224,7 +224,7 @@ jobs:
           echo "image=$DIGEST" >> "$GITHUB_OUTPUT"
           echo "Pushed $DIGEST"
 
-      - uses: sigstore/cosign-installer@v3
+      - uses: sigstore/cosign-installer@7e8b541eb2e61bf99390e1afd4be13a184e9ebc5 # v3.10.1
         if: github.event_name == 'push'
 
       - name: Sign image and attest SBOM (Cosign keyless)
@@ -243,9 +243,9 @@ jobs:
     env:
       IMAGE_REF: ${{ needs.build.outputs.image }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
-      - uses: sigstore/cosign-installer@v3
+      - uses: sigstore/cosign-installer@7e8b541eb2e61bf99390e1afd4be13a184e9ebc5 # v3.10.1
 
       # Only images signed by this repository's pipeline on main can be deployed
       - name: Verify image signature (Cosign)
@@ -255,7 +255,7 @@ jobs:
             --certificate-oidc-issuer "https://token.actions.githubusercontent.com" > /dev/null
           echo "Signature verified for $IMAGE_REF"
 
-      - uses: hashicorp/setup-terraform@v3
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
         with:
           terraform_wrapper: false
 
@@ -285,7 +285,7 @@ jobs:
 
       - name: Keep ZAP report
         if: always()
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         with:
           name: zap-report
           path: zap/
@@ -319,9 +319,9 @@ jobs:
     env:
       IMAGE_REF: ${{ needs.build.outputs.image }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
-      - uses: sigstore/cosign-installer@v3
+      - uses: sigstore/cosign-installer@7e8b541eb2e61bf99390e1afd4be13a184e9ebc5 # v3.10.1
 
       - name: Verify image signature (Cosign)
         run: |
@@ -330,7 +330,7 @@ jobs:
             --certificate-oidc-issuer "https://token.actions.githubusercontent.com" > /dev/null
           echo "Signature verified for $IMAGE_REF"
 
-      - uses: hashicorp/setup-terraform@v3
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
         with:
           terraform_wrapper: false
 
