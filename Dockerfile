@@ -4,8 +4,10 @@ COPY app/requirements.txt .
 RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
 
 FROM python:3.13-slim
+ARG APP_VERSION=dev
 ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    APP_VERSION=${APP_VERSION}
 # Apply OS security patches, then remove pip (not needed at runtime: smaller attack surface)
 RUN apt-get update \
     && apt-get upgrade -y --no-install-recommends \

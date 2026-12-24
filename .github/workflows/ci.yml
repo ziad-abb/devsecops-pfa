@@ -9,6 +9,11 @@ on:
 permissions:
   contents: read
 
+# Superseded pull request runs are cancelled; runs on main are never cancelled mid-deploy
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   lint-test:
     name: Lint and unit tests
@@ -137,7 +142,7 @@ jobs:
         run: docker run --rm -i hadolint/hadolint:v2.17.0 hadolint --failure-threshold error - < Dockerfile
 
       - name: Build image
-        run: docker build -t "$IMAGE:${{ github.sha }}" .
+        run: docker build --build-arg APP_VERSION=${{ github.sha }} -t "$IMAGE:${{ github.sha }}" .
 
       - name: Smoke test (container starts and /health answers)
         run: |
@@ -314,6 +319,9 @@ jobs:
     needs: [build, deploy-staging]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     environment: production # requires manual approval
+    concurrency:
+      group: production-deploy # only one production deploy at a time
+      cancel-in-progress: false
     permissions:
       contents: read
     env:

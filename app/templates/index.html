@@ -2,21 +2,51 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>DevSecOps Notes</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
-  <h1>DevSecOps Notes</h1>
-  <form method="post">
-    <input name="content" placeholder="New note" required>
-    <button type="submit">Add</button>
-  </form>
-  <ul>
-    {% for note in notes %}
-      <li>{{ note[1] }} <small>{{ note[2].strftime('%Y-%m-%d %H:%M') }}</small></li>
-    {% else %}
-      <li>No notes yet.</li>
-    {% endfor %}
-  </ul>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">&#128274;</span>
+      <span>DevSecOps Notes</span>
+    </div>
+    <span class="badge">Secured by CI/CD pipeline</span>
+  </header>
+
+  <main class="container">
+    <section class="card">
+      <h1>Your notes</h1>
+      <p class="subtitle">{{ notes|length }} note{{ '' if notes|length == 1 else 's' }} stored in PostgreSQL</p>
+      <form method="post" class="new-note">
+        <input name="content" placeholder="Write a new note..." maxlength="500" required autocomplete="off">
+        <button type="submit" class="btn-primary">Add note</button>
+      </form>
+    </section>
+
+    <section class="notes">
+      {% for note in notes %}
+        <article class="note">
+          <div class="note-body">
+            <p>{{ note[1] }}</p>
+            <time>{{ note[2].strftime('%d %b %Y, %H:%M') }}</time>
+          </div>
+          <form method="post" action="{{ url_for('delete_note_form', note_id=note[0]) }}">
+            <button type="submit" class="btn-delete" aria-label="Delete note">Delete</button>
+          </form>
+        </article>
+      {% else %}
+        <div class="empty">
+          <p class="empty-title">No notes yet</p>
+          <p>Add your first note above.</p>
+        </div>
+      {% endfor %}
+    </section>
+  </main>
+
+  <footer class="footer">
+    Build <code>{{ version }}</code> &middot; scanned, signed and deployed by GitHub Actions
+  </footer>
 </body>
 </html>

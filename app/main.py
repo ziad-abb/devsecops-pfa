@@ -5,6 +5,7 @@ import psycopg2
 from flask import Flask, jsonify, redirect, render_template, request, url_for
 
 app = Flask(__name__)
+APP_VERSION = os.environ.get("APP_VERSION", "dev")[:7]
 
 
 def get_conn():
@@ -73,7 +74,7 @@ def set_security_headers(response):
 
 @app.get("/health")
 def health():
-    return jsonify(status="ok")
+    return jsonify(status="ok", version=APP_VERSION)
 
 
 @app.get("/")
@@ -81,7 +82,7 @@ def index():
     notes = query(
         "SELECT id, content, created_at FROM notes ORDER BY id DESC", fetch=True
     )
-    return render_template("index.html", notes=notes)
+    return render_template("index.html", notes=notes, version=APP_VERSION)
 
 
 @app.post("/")
@@ -89,6 +90,12 @@ def add_note_form():
     content = request.form.get("content", "").strip()
     if content:
         query("INSERT INTO notes (content) VALUES (%s)", (content,))
+    return redirect(url_for("index"))
+
+
+@app.post("/notes/<int:note_id>/delete")
+def delete_note_form(note_id):
+    query("DELETE FROM notes WHERE id = %s", (note_id,))
     return redirect(url_for("index"))
 
 
@@ -112,3 +119,11 @@ def create_note():
         "INSERT INTO notes (content) VALUES (%s) RETURNING id", (content,), fetch=True
     )
     return jsonify(id=rows[0][0], content=content), 201
+
+
+@app.delete("/api/notes/<int:note_id>")
+def delete_note(note_id):
+    rows = query("DELETE FROM notes WHERE id = %s RETURNING id", (note_id,), fetch=True)
+    if not rows:
+        return jsonify(error="note not found"), 404
+    return "", 204
