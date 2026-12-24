@@ -307,3 +307,44 @@ jobs:
         if: always()
         working-directory: terraform
         run: terraform destroy -auto-approve -input=false -var "image=$IMAGE_REF" -var "db_password=unused"
+
+  deploy-production:
+    name: Deploy production (VM)
+    runs-on: [self-hosted, linux, production]
+    needs: [build, deploy-staging]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    environment: production # requires manual approval
+    permissions:
+      contents: read
+    env:
+      IMAGE_REF: ${{ needs.build.outputs.image }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: sigstore/cosign-installer@v3
+
+      - name: Verify image signature (Cosign)
+        run: |
+          cosign verify "$IMAGE_REF" \
+            --certificate-identity "https://github.com/${{ github.repository }}/.github/workflows/ci.yml@refs/heads/main" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" > /dev/null
+          echo "Signature verified for $IMAGE_REF"
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+
+      - name: Deploy production (Terraform)
+        working-directory: terraform
+        env:
+          TF_VAR_db_password: ${{ secrets.PROD_DB_PASSWORD }}
+        run: |
+          terraform init -input=false -backend-config="path=/opt/devsecops/production.tfstate"
+          terraform apply -auto-approve -input=false \
+            -var "env_name=production" -var "image=$IMAGE_REF"
+          for i in $(seq 1 30); do
+            curl -fs http://localhost:5000/health && exit 0
+            sleep 2
+          done
+          docker logs production-web
+          exit 1
