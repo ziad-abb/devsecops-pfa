@@ -51,6 +51,6 @@ parallel with tests to keep developers' feedback fast.
 
 | Metric | Value |
 |---|---|
-| OpenSSF Scorecard score | _see Security → Code scanning (tool: scorecard) / scorecard.dev_ |
+| OpenSSF Scorecard score (first scan, 24 Dec 2026) | **5.9 / 10** — Dangerous-Workflow 10, Binary-Artifacts 10, Branch-Protection 3, Code-Review 0 (solo developer), Maintained 0 (repository younger than 90 days) |
 | Dependabot update PRs merged after passing the pipeline | 5 (all Actions major updates, incl. Cosign v4) |
 | Open code scanning alerts on `main` | 0 |
