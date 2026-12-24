@@ -1,11 +1,26 @@
 import os
 import time
+from datetime import date
 
 import psycopg2
 from flask import Flask, jsonify, redirect, render_template, request, url_for
 
 app = Flask(__name__)
 APP_VERSION = os.environ.get("APP_VERSION", "dev")[:7]
+
+JOURS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
+MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet",
+        "août", "septembre", "octobre", "novembre", "décembre"]
+
+
+def date_du_jour(d):
+    return f"{JOURS[d.weekday()].capitalize()} {d.day} {MOIS[d.month - 1]} {d.year}"
+
+
+@app.template_filter("heure")
+def heure(dt):
+    """Short timestamp written in the margin, e.g. '24/12 14h05'."""
+    return f"{dt.day:02d}/{dt.month:02d} {dt.hour}h{dt.minute:02d}"
 
 
 def get_conn():
@@ -82,7 +97,9 @@ def index():
     notes = query(
         "SELECT id, content, created_at FROM notes ORDER BY id DESC", fetch=True
     )
-    return render_template("index.html", notes=notes, version=APP_VERSION)
+    return render_template(
+        "index.html", notes=notes, version=APP_VERSION, today=date_du_jour(date.today())
+    )
 
 
 @app.post("/")
